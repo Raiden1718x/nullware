@@ -1,4 +1,4 @@
-//! Tray app: G-mode toggle (Ctrl+Alt+G), power profiles, live fan/temp tooltip.
+//! Tray app: G-mode toggle (Ctrl+Alt+G), power profiles, keyboard RGB, live fan/temp tooltip.
 #![windows_subsystem = "windows"]
 
 use nullware::*;
@@ -7,7 +7,8 @@ use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use nullware::rgb::{Keyboard, Rgb};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
@@ -17,6 +18,39 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const TASK_NAME: &str = "nullware tray";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const REFRESH: Duration = Duration::from_secs(3);
+
+const KB_COLORS: &[(&str, Rgb)] = &[
+    ("nullware red", Rgb(255, 45, 85)),
+    ("Red", Rgb(255, 0, 0)),
+    ("Orange", Rgb(255, 100, 0)),
+    ("Yellow", Rgb(255, 220, 0)),
+    ("Green", Rgb(0, 255, 0)),
+    ("Cyan", Rgb(0, 255, 255)),
+    ("Blue", Rgb(0, 0, 255)),
+    ("Purple", Rgb(140, 0, 255)),
+    ("White", Rgb(255, 255, 255)),
+];
+const KB_BRIGHTNESS: &[u8] = &[100, 75, 50, 25, 0];
+
+enum KbJob {
+    Colors(Vec<Rgb>),
+    Brightness(u8),
+}
+
+/// Keyboard writes take ~1-2 s (the controller needs pauses), so run them off the UI thread.
+/// Colors are saved to the controller so they survive reboots without nullware running.
+fn kb_spawn(job: KbJob) {
+    static KB_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    std::thread::spawn(move || {
+        let _one_at_a_time = KB_LOCK.lock();
+        if let Ok(kb) = Keyboard::open() {
+            let _ = match job {
+                KbJob::Colors(c) => kb.set_colors(&c, true),
+                KbJob::Brightness(b) => kb.set_brightness(b),
+            };
+        }
+    });
+}
 
 fn main() {
     unsafe {
@@ -61,6 +95,9 @@ struct Ui {
     profiles: Vec<(Profile, CheckMenuItem)>,
     autostart: CheckMenuItem,
     quit: MenuItem,
+    kb_colors: Vec<(MenuItem, Rgb)>,
+    kb_rainbow: MenuItem,
+    kb_bright: Vec<(CheckMenuItem, u8)>,
     last_gmode: Option<bool>,
 }
 
@@ -125,6 +162,25 @@ fn run() -> Result<()> {
         .filter(|p| **p != Profile::GMode)
         .map(|&p| (p, CheckMenuItem::new(p.name(), true, false, None)))
         .collect();
+    let kb_menu = Submenu::new("Keyboard", true);
+    let kb_colors: Vec<(MenuItem, Rgb)> =
+        KB_COLORS.iter().map(|(n, c)| (MenuItem::new(*n, true, None), *c)).collect();
+    for (item, _) in &kb_colors {
+        kb_menu.append(item).map_err(|e| Error(e.to_string()))?;
+    }
+    let kb_rainbow = MenuItem::new("Rainbow (4 zones)", true, None);
+    kb_menu.append(&kb_rainbow).map_err(|e| Error(e.to_string()))?;
+    kb_menu.append(&PredefinedMenuItem::separator()).map_err(|e| Error(e.to_string()))?;
+    let kb_bright: Vec<(CheckMenuItem, u8)> = KB_BRIGHTNESS
+        .iter()
+        .map(|&b| {
+            let label = if b == 0 { "Backlight off".to_string() } else { format!("Brightness {b}%") };
+            (CheckMenuItem::new(label, true, false, None), b)
+        })
+        .collect();
+    for (item, _) in &kb_bright {
+        kb_menu.append(item).map_err(|e| Error(e.to_string()))?;
+    }
     let autostart = CheckMenuItem::new("Start at logon", true, autostart_enabled(), None);
     let quit = MenuItem::new("Quit", true, None);
 
@@ -135,6 +191,8 @@ fn run() -> Result<()> {
     for (_, item) in &profiles {
         menu.append(item).map_err(|e| Error(e.to_string()))?;
     }
+    sep(&menu)?;
+    menu.append(&kb_menu).map_err(|e| Error(e.to_string()))?;
     sep(&menu)?;
     menu.append(&autostart).map_err(|e| Error(e.to_string()))?;
     menu.append(&quit).map_err(|e| Error(e.to_string()))?;
@@ -150,7 +208,7 @@ fn run() -> Result<()> {
     let hk = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyG);
     let _ = hk_mgr.register(hk); // Non-fatal if another app owns the combo.
 
-    let mut ui = Ui { tray, status, gmode, profiles, autostart, quit, last_gmode: None };
+    let mut ui = Ui { tray, status, gmode, profiles, autostart, quit, kb_colors, kb_rainbow, kb_bright, last_gmode: None };
     ui.refresh(&aw);
     let mut next_refresh = Instant::now() + REFRESH;
 
@@ -181,6 +239,16 @@ fn run() -> Result<()> {
                 return Ok(());
             } else if ev.id == *ui.gmode.id() {
                 let _ = toggle_gmode(&aw);
+            } else if let Some((_, c)) = ui.kb_colors.iter().find(|(i, _)| ev.id == *i.id()) {
+                kb_spawn(KbJob::Colors(vec![*c]));
+            } else if ev.id == *ui.kb_rainbow.id() {
+                kb_spawn(KbJob::Colors(vec![Rgb(255, 0, 0), Rgb(255, 200, 0), Rgb(0, 255, 80), Rgb(0, 80, 255)]));
+            } else if let Some((_, b)) = ui.kb_bright.iter().find(|(i, _)| ev.id == *i.id()) {
+                let b = *b;
+                for (i, v) in &ui.kb_bright {
+                    i.set_checked(*v == b);
+                }
+                kb_spawn(KbJob::Brightness(b));
             } else if ev.id == *ui.autostart.id() {
                 let want = !autostart_enabled();
                 set_autostart(want);

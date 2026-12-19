@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Alienware Command Center's useful bits in one 344 KB Rust binary.</b><br>
-  G-mode · power profiles · live fan &amp; temperature readout · global hotkey
+  G-mode · power profiles · keyboard RGB · live fan &amp; temperature readout · global hotkey
 </p>
 
 ---
@@ -22,7 +22,7 @@ beyond a 3-second tooltip refresh.
 | Power profiles | ✅ | ✅ Balanced · Performance · Quiet · Battery Saver |
 | Fan RPM / temps | ✅ | ✅ |
 | Telemetry | lots | none |
-| RGB lighting | ✅ | ❌ (not yet) |
+| Keyboard RGB | ✅ | ✅ 4-zone colors + brightness, saved to the controller |
 | Overclocking / custom fan curves | ✅ | ❌ deliberately |
 
 ## Install
@@ -44,7 +44,9 @@ logon task with highest privileges so you don't get a UAC prompt every boot.
 ## Use
 
 **Tray:** the ∅ icon is **red when G-mode is on** and grey otherwise. Hover for profile, temps and
-fan RPM; right-click to switch profiles.
+fan RPM; right-click to switch profiles or pick a keyboard color / brightness under **Keyboard**.
+Keyboard colors chosen from the tray are saved to the lighting controller itself, so they stay
+after a reboot even if nullware isn't running.
 
 **CLI** (`nullware.exe`, from an admin terminal):
 
@@ -53,6 +55,12 @@ nullware status                  # profile, G-mode, fans, temps
 nullware profiles                # what your firmware supports
 nullware gmode [on|off|toggle]   # toggling off returns to your previous profile
 nullware profile <balanced|performance|quiet|battery|gmode>
+
+nullware rgb info                       # controller firmware + zone count
+nullware rgb <color>                    # whole keyboard: red, #ff2d55, 255,45,85, nullware, off …
+nullware rgb red orange green blue      # one color per zone (cycled if fewer than zones)
+nullware rgb <colors…> --save           # also store as the power-on default
+nullware rgb brightness <0-100>
 ```
 
 ```text
@@ -92,12 +100,31 @@ Operation codes follow the Linux kernel's `alienware-wmi` driver:
 | `Thermal_Control` | `0x01` | activate profile (`0xA0` Balanced, `0xA1` Performance, `0xA3` Quiet, `0xA5` Battery, `0xAB` G-mode) |
 | `GameShiftStatus` | `0x01` / `0x02` | toggle / read G-mode flag |
 
+### Keyboard lighting
+
+The G15's keyboard backlight is a separate USB HID device, `187C:0551` ("AW-ELC", AlienFX
+APIv4, 4 zones). It exposes **no feature reports**: commands are 34-byte *output* reports
+(`00 03 <cmd> …`) and replies come back as 34-byte input reports. Command IDs follow what the
+alienfx-tools and OpenRGB projects documented:
+
+| Cmd | Meaning |
+|---|---|
+| `0x20` | report (`00` firmware, `02` config → platform ID + zone count) |
+| `0x21` | animation control: new / finish+play / finish+save / remove / set default / set startup |
+| `0x23` | select zones |
+| `0x24` | add action (mode `00` = static color, duration, tempo, R, G, B) |
+| `0x26` | dim percentage for a set of zones |
+
+A static color is an "animation": *new → (select zone → add color action) × zones → finish+play*.
+`--save` writes the same into slot `0x61` and marks it as default + startup.
+
 Only **firmware-defined profiles** are ever selected, so the BIOS keeps enforcing its own thermal
 limits. nullware never writes fan speeds and never calls any of the overclocking methods.
 
 ## Roadmap
 
-- [ ] Keyboard RGB (USB HID `187C:0551`)
+- [x] Keyboard RGB (USB HID `187C:0551`)
+- [ ] Keyboard effects (breathing, spectrum, wave)
 - [ ] Listen for the hardware G-mode key
 - [ ] Prebuilt, signed releases
 

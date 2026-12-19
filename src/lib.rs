@@ -9,6 +9,8 @@
 //! overclocking method. Only firmware-defined profiles are ever selected, so the
 //! BIOS keeps enforcing its own thermal limits.
 
+pub mod rgb;
+
 use std::fmt;
 use windows::core::{BSTR, HSTRING};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4, VT_UI4};
