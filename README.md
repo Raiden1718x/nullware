@@ -30,16 +30,27 @@ beyond a 3-second tooltip refresh.
 Needs Windows 10/11 on an Alienware or Dell G-series laptop that exposes the
 `root\WMI\AWCCWmiMethodFunction` interface. Tested on a **Dell G15 5530**.
 
+1. Download `nullware-v0.1.0-windows-x64.zip` from
+   [**Releases**](https://github.com/Raiden1718x/nullware/releases/latest) and unzip it somewhere
+   permanent, e.g. `C:\Tools\nullware`.
+2. Double-click **`nullware-tray.exe`** and accept the UAC prompt (the firmware interface only
+   answers administrators). The ∅ icon appears next to the clock; check the `^` overflow area if
+   you don't see it.
+3. Right-click the icon → **Start at logon** so it launches with Windows without a UAC prompt.
+4. Optional: close or disable AWCC so the two don't fight (`scripts\Disable-AWCC.ps1`).
+
+> The binaries aren't code-signed, so Windows SmartScreen may say "Windows protected your PC".
+> Click **More info → Run anyway**, or build it yourself (below). Each release lists SHA-256
+> hashes so you can check the download.
+
+### Build from source
+
 ```powershell
 cargo build --release
 ```
 
-Then run `nullware-tray.exe` (from `target\release`). It asks for admin rights; the firmware
-interface only answers administrators. Right-click the tray icon → **Start at logon** registers a
-logon task with highest privileges so you don't get a UAC prompt every boot.
-
-> **Tip:** if your path is very long, Windows' 260-character limit can break linking. Set
-> `CARGO_TARGET_DIR` to something short like `C:\t`.
+The binaries land in `target\release`. If your path is very long, Windows' 260-character limit can
+break linking: set `CARGO_TARGET_DIR` to something short like `C:\t`.
 
 ## Use
 
