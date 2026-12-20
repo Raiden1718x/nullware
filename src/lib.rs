@@ -332,21 +332,44 @@ pub fn temp_label(id: u8) -> &'static str {
     }
 }
 
-/// Where the "profile before G-mode" is remembered between runs.
-pub fn state_file() -> std::path::PathBuf {
-    let base = std::env::var_os("ProgramData").map(Into::into).unwrap_or_else(|| std::path::PathBuf::from("C:\\ProgramData"));
-    base.join("nullware").join("last_profile")
-}
+/// The "profile before G-mode" is remembered in HKLM\SOFTWARE\nullware (admin-only
+/// writable), not in a file: a file under ProgramData could be pre-created by a normal
+/// user as a link, turning this admin process's write into an arbitrary file overwrite.
+const REG_KEY: windows::core::PCWSTR = windows::core::w!("SOFTWARE\\nullware");
+const REG_VAL: windows::core::PCWSTR = windows::core::w!("LastProfile");
+
 pub fn save_last(p: Profile) {
-    let f = state_file();
-    let _ = std::fs::create_dir_all(f.parent().unwrap());
-    let _ = std::fs::write(f, p.id().to_string());
+    use windows::Win32::System::Registry::*;
+    let v = p.id() as u32;
+    unsafe {
+        let _ = RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            REG_KEY,
+            REG_VAL,
+            REG_DWORD.0,
+            Some(&v as *const u32 as *const _),
+            4,
+        );
+    }
 }
+
 pub fn load_last() -> Profile {
-    std::fs::read_to_string(state_file())
-        .ok()
-        .and_then(|s| s.trim().parse::<u8>().ok())
-        .and_then(Profile::from_id)
+    use windows::Win32::System::Registry::*;
+    let mut v = 0u32;
+    let mut len = 4u32;
+    let ok = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            REG_KEY,
+            REG_VAL,
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut len),
+        )
+    }
+    .is_ok();
+    (if ok { u8::try_from(v).ok().and_then(Profile::from_id) } else { None })
         .filter(|p| *p != Profile::GMode)
         .unwrap_or(Profile::Balanced)
 }

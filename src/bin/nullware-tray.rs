@@ -137,6 +137,17 @@ fn autostart_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// The logon task runs this exe elevated with no UAC prompt. That is only safe if
+/// non-admin users can't replace the exe, i.e. it lives under Program Files.
+fn exe_in_protected_dir() -> bool {
+    let Ok(exe) = std::env::current_exe().and_then(|p| p.canonicalize()) else { return false };
+    ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"].iter().any(|var| {
+        std::env::var_os(var)
+            .and_then(|d| std::path::PathBuf::from(d).canonicalize().ok())
+            .is_some_and(|d| exe.starts_with(d))
+    })
+}
+
 fn set_autostart(on: bool) -> bool {
     let mut cmd = Command::new("schtasks");
     if on {
@@ -251,7 +262,18 @@ fn run() -> Result<()> {
                 kb_spawn(KbJob::Brightness(b));
             } else if ev.id == *ui.autostart.id() {
                 let want = !autostart_enabled();
-                set_autostart(want);
+                if want && !exe_in_protected_dir() {
+                    unsafe {
+                        MessageBoxW(
+                            None,
+                            w!("Start at logon runs nullware as administrator without a UAC prompt, so the exe must be in a folder only admins can change.\n\nMove the nullware folder to C:\\Program Files\\nullware, run it from there, then try again."),
+                            w!("nullware"),
+                            MB_ICONWARNING,
+                        );
+                    }
+                } else {
+                    set_autostart(want);
+                }
                 ui.autostart.set_checked(autostart_enabled());
             } else if let Some((p, _)) = ui.profiles.iter().find(|(_, i)| ev.id == *i.id()) {
                 let _ = set_profile_remembering(&aw, *p);

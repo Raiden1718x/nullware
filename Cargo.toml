@@ -1,6 +1,6 @@
 [package]
 name = "nullware"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Alienware Command Center in 3 MB: G-mode, power profiles and fan/temp readout for Alienware & Dell G-series laptops"
 
@@ -13,6 +13,7 @@ windows = { version = "0.61", features = [
   "Win32_System_Rpc",
   "Win32_System_Variant",
   "Win32_System_Wmi",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }

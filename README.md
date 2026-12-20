@@ -30,13 +30,14 @@ beyond a 3-second tooltip refresh.
 Needs Windows 10/11 on an Alienware or Dell G-series laptop that exposes the
 `root\WMI\AWCCWmiMethodFunction` interface. Tested on a **Dell G15 5530**.
 
-1. Download `nullware-v0.1.0-windows-x64.zip` from
-   [**Releases**](https://github.com/Raiden1718x/nullware/releases/latest) and unzip it somewhere
-   permanent, e.g. `C:\Tools\nullware`.
+1. Download the latest `nullware-*-windows-x64.zip` from
+   [**Releases**](https://github.com/Raiden1718x/nullware/releases/latest) and unzip it to
+   **`C:\Program Files\nullware`** (this needs admin rights, which is the point: see Security).
 2. Double-click **`nullware-tray.exe`** and accept the UAC prompt (the firmware interface only
    answers administrators). The ∅ icon appears next to the clock; check the `^` overflow area if
    you don't see it.
 3. Right-click the icon → **Start at logon** so it launches with Windows without a UAC prompt.
+   nullware only allows this when it's running from Program Files.
 4. Optional: close or disable AWCC so the two don't fight (`scripts\Disable-AWCC.ps1`).
 
 > The binaries aren't code-signed, so Windows SmartScreen may say "Windows protected your PC".
@@ -131,6 +132,21 @@ A static color is an "animation": *new → (select zone → add color action) ×
 
 Only **firmware-defined profiles** are ever selected, so the BIOS keeps enforcing its own thermal
 limits. nullware never writes fan speeds and never calls any of the overclocking methods.
+
+## Security
+
+- **Start at logon is restricted to Program Files.** The logon task runs nullware elevated with
+  no UAC prompt. If the exe sat in a user-writable folder (Downloads, Desktop, `C:\Tools`), any
+  program running as you could swap it and get silent admin at next logon, so nullware refuses to
+  create the task unless it lives under `Program Files`.
+- **State lives in `HKLM\SOFTWARE\nullware`**, which only admins can write, rather than a file in
+  `ProgramData` that a normal user could pre-create as a link.
+- **No network access, no telemetry, nothing written outside that registry key** (plus the logon
+  task if you enable it).
+- Release binaries are built with `--remap-path-prefix`, so they don't embed the build machine's
+  user paths.
+- The `scripts/` back up and restore registry keys and service settings. Keep them, and their
+  `DellTrimBackup` folder, somewhere only admins can write before running them elevated.
 
 ## Roadmap
 
